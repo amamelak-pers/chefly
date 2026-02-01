@@ -1,65 +1,232 @@
-import Image from "next/image";
+import Link from "next/link";
+import { prisma } from "@/lib/db";
+import { getSession } from "@/lib/auth";
+import RecipeCard from "@/components/RecipeCard";
+import FeedTabs from "@/components/FeedTabs";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+async function getDiscoverRecipes() {
+  const recipes = await prisma.recipe.findMany({
+    where: { isPublic: true },
+    include: {
+      author: {
+        select: {
+          id: true,
+          username: true,
+          name: true,
+          avatarUrl: true,
+        },
+      },
+      ingredients: true,
+      steps: true,
+      media: true,
+      _count: {
+        select: { ratings: true },
+      },
+    },
+    orderBy: [{ ratings: { _count: "desc" } }, { createdAt: "desc" }],
+    take: 6,
+  });
+
+  const recipesWithRatings = await Promise.all(
+    recipes.map(async (recipe) => {
+      const avgRating = await prisma.rating.aggregate({
+        where: { recipeId: recipe.id },
+        _avg: { score: true },
+      });
+      return {
+        ...recipe,
+        averageRating: avgRating._avg.score || 0,
+      };
+    })
+  );
+
+  return recipesWithRatings;
+}
+
+async function getFollowingRecipes(userId: string) {
+  const following = await prisma.follow.findMany({
+    where: { followerId: userId },
+    select: { followingId: true },
+  });
+
+  const followingIds = following.map((f) => f.followingId);
+
+  if (followingIds.length === 0) {
+    return { recipes: [], followingCount: 0 };
+  }
+
+  const recipes = await prisma.recipe.findMany({
+    where: {
+      authorId: { in: followingIds },
+      isPublic: true,
+    },
+    include: {
+      author: {
+        select: {
+          id: true,
+          username: true,
+          name: true,
+          avatarUrl: true,
+        },
+      },
+      ingredients: true,
+      steps: true,
+      media: true,
+      _count: {
+        select: { ratings: true },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 6,
+  });
+
+  const recipesWithRatings = await Promise.all(
+    recipes.map(async (recipe) => {
+      const avgRating = await prisma.rating.aggregate({
+        where: { recipeId: recipe.id },
+        _avg: { score: true },
+      });
+      return {
+        ...recipe,
+        averageRating: avgRating._avg.score || 0,
+      };
+    })
+  );
+
+  return { recipes: recipesWithRatings, followingCount: followingIds.length };
+}
+
+export default async function Home() {
+  const user = await getSession();
+  const discoverRecipes = await getDiscoverRecipes();
+
+  let followingRecipes: typeof discoverRecipes = [];
+  let followingCount = 0;
+
+  if (user) {
+    const result = await getFollowingRecipes(user.id);
+    followingRecipes = result.recipes;
+    followingCount = result.followingCount;
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <div>
+      {/* Hero Section */}
+      <section className="bg-gradient-to-br from-orange-500 to-red-500 text-white">
+        <div className="max-w-6xl mx-auto px-4 py-20">
+          <h1 className="text-5xl font-bold mb-4">
+            Share Your Culinary Creations
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-xl text-orange-100 mb-8 max-w-2xl">
+            Discover recipes from friends and food lovers around the world.
+            Share your own creations and build your culinary reputation.
           </p>
+          <div className="flex gap-4">
+            {user ? (
+              <Link
+                href="/recipes/new"
+                className="bg-white text-orange-600 px-6 py-3 rounded-lg font-semibold hover:bg-orange-50 transition"
+              >
+                Create Recipe
+              </Link>
+            ) : (
+              <Link
+                href="/register"
+                className="bg-white text-orange-600 px-6 py-3 rounded-lg font-semibold hover:bg-orange-50 transition"
+              >
+                Get Started
+              </Link>
+            )}
+            <Link
+              href="/recipes"
+              className="border-2 border-white text-white px-6 py-3 rounded-lg font-semibold hover:bg-white/10 transition"
+            >
+              Browse Recipes
+            </Link>
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      </section>
+
+      {/* Features - Only show for logged out users */}
+      {!user && (
+        <section className="max-w-6xl mx-auto px-4 py-16">
+          <div className="grid md:grid-cols-3 gap-8">
+            <div className="text-center">
+              <div className="w-16 h-16 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <span className="text-3xl">📝</span>
+              </div>
+              <h3 className="font-semibold text-lg mb-2">Share Recipes</h3>
+              <p className="text-gray-600">
+                Document your recipes with detailed ingredients, steps, and photos
+              </p>
+            </div>
+            <div className="text-center">
+              <div className="w-16 h-16 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <span className="text-3xl">⭐</span>
+              </div>
+              <h3 className="font-semibold text-lg mb-2">Rate & Review</h3>
+              <p className="text-gray-600">
+                Rate recipes you&apos;ve tried and help others discover the best dishes
+              </p>
+            </div>
+            <div className="text-center">
+              <div className="w-16 h-16 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <span className="text-3xl">👥</span>
+              </div>
+              <h3 className="font-semibold text-lg mb-2">Follow Friends</h3>
+              <p className="text-gray-600">
+                See what your friends are cooking and get inspired
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Feed Section */}
+      <section className="max-w-6xl mx-auto px-4 py-16">
+        {user ? (
+          <FeedTabs
+            followingRecipes={followingRecipes}
+            discoverRecipes={discoverRecipes}
+            followingCount={followingCount}
+          />
+        ) : (
+          <>
+            <div className="flex justify-between items-center mb-8">
+              <h2 className="text-2xl font-bold">Discover Recipes</h2>
+              <Link
+                href="/recipes"
+                className="text-orange-600 hover:text-orange-700 font-medium"
+              >
+                View all →
+              </Link>
+            </div>
+
+            {discoverRecipes.length > 0 ? (
+              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {discoverRecipes.map((recipe) => (
+                  <RecipeCard key={recipe.id} recipe={recipe} />
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-12 bg-white rounded-xl border">
+                <span className="text-4xl mb-4 block">🍳</span>
+                <p className="text-gray-500">
+                  No recipes yet. Be the first to share one!
+                </p>
+                <Link
+                  href="/register"
+                  className="inline-block mt-4 text-orange-600 hover:text-orange-700 font-medium"
+                >
+                  Create an account →
+                </Link>
+              </div>
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,0 +1,146 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model with public/private account support
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  username      String    @unique
+  password      String
+  name          String?
+  bio           String?
+  avatarUrl     String?
+  isPublic      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  recipes             Recipe[]
+  ratings             Rating[]
+  followers           Follow[]  @relation("Following")
+  following           Follow[]  @relation("Followers")
+  passwordResetTokens PasswordResetToken[]
+}
+
+// Recipe model
+model Recipe {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  servings    Int      @default(1)
+  prepTime    Int?     // in minutes
+  cookTime    Int?     // in minutes
+  difficulty  String?  // easy, medium, hard
+  isPublic    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  authorId    String
+  author      User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  ingredients Ingredient[]
+  steps       Step[]
+  media       Media[]
+  ratings     Rating[]
+
+  @@index([authorId])
+}
+
+// Ingredient model
+model Ingredient {
+  id        String   @id @default(cuid())
+  name      String
+  amount    Float
+  unit      String   // cups, tbsp, tsp, oz, g, etc.
+  notes     String?  // optional notes like "finely chopped"
+  order     Int      @default(0)
+
+  // Relations
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+}
+
+// Step model for recipe instructions
+model Step {
+  id          String   @id @default(cuid())
+  order       Int
+  instruction String
+  duration    Int?     // optional time in minutes
+
+  // Relations
+  recipeId    String
+  recipe      Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+}
+
+// Media model for photos and videos
+model Media {
+  id        String   @id @default(cuid())
+  url       String
+  type      String   // "image" or "video"
+  caption   String?
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  // Relations
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+}
+
+// Rating model
+model Rating {
+  id        String   @id @default(cuid())
+  score     Int      // 1-5 stars
+  review    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId  String
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, recipeId])
+  @@index([recipeId])
+}
+
+// Password reset token
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Follow model for social connections
+model Follow {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+
+  // Relations
+  followerId  String
+  follower    User     @relation("Followers", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String
+  following   User     @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+}
